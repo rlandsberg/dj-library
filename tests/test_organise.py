@@ -24,12 +24,31 @@ def test_clean_stem():
 
 def test_matched_track_path():
     p = plan("Hyperlogic - U Got The Love (Ulysses 31 Remix)", {"cat": "TIDY 106T2", "date": "1996"},
-             dict(M, catno="TIDY106CD"))
+             [dict(M, catno="TIDY106CD")])
     assert p.path == "Tidy Trax/[TIDY106T2] U Got the Love (1996)/Hyperlogic - U Got The Love (Ulysses 31 Remix)"
     assert not p.flags
 
 
-def test_unmatched_compilation_goes_to_review():
-    p = plan("BK - Music For The People (Original Mix)",
-             {"album": "Ultimate Hard House Anthems Volume 2", "label": "Riot! Recordings", "date": "2013"}, None)
-    assert p.path.startswith("_Needs review/Riot! Recordings/")
+def test_original_beats_compilation_from_any_source():
+    tags = {"album": "Producer Showcase, Vol. 1: Adam M", "label": "Hard Dance Coalition", "date": "2015"}
+    found = dict(label="Flashpoint Records", catno="FPR038", release="A-Class", date="2009-03-01", source="discogs")
+    p = plan("Adam M - A-Class (Original Mix) 2", tags, [found])
+    assert p.path == "Flashpoint Records/[FPR038] A-Class (2009)/Adam M - A-Class (Original Mix)"
+
+
+def test_first_appearance_on_compilation_is_accepted():
+    bp = dict(label="Tidy", catno="TIDYHHB004", release="Hard House Bible 4", date="2024-03-01", source="beatport")
+    p = plan("Sol Ray, Captain Tinrib - Attack Of The 50ft DJ (Extended Mix)", {}, [bp])
+    assert not p.flags and p.catno == "TIDYHHB004" and p.first_on_compilation
+
+
+def test_distributor_label_and_missing_catno_filled_from_other_sources():
+    tags = {"album": "It's Time", "label": "Glamzoo", "date": "2016", "cat": ""}
+    bp = dict(label="Tidy Trax", catno="TIDY269T", release="It's Time", date="2016-07-25", source="beatport")
+    p = plan("Tidy DJs - It's Time (Original Mix)", tags, [bp])
+    assert (p.label, p.catno, p.date) == ("Tidy Trax", "TIDY269T", "2016-07-25")
+
+
+def test_only_no_evidence_goes_to_review():
+    p = plan("Somebody - Something", {}, [])
+    assert p.flags and p.path.startswith("_Needs review/")

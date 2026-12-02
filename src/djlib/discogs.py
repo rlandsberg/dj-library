@@ -9,6 +9,7 @@ cached on disk as JSON.
 from __future__ import annotations
 
 import hashlib
+import re
 import json
 import os
 import time
@@ -102,3 +103,57 @@ def credit(artists: list[dict]) -> str:
         join = a.get("join", "")
         parts.append(name + (f" {join} " if join and join != "," else (", " if join == "," else "")))
     return "".join(parts).strip().rstrip(",")
+
+
+ARCHIVE_FORMATS = {"Memory Stick", "Hard Drive", "USB"}
+
+
+def _tracks(release: dict):
+    for t in release.get("tracklist", []):
+        if t.get("type_", "track") == "track":
+            yield t
+        for s in t.get("sub_tracks", []) or []:
+            yield s
+
+
+def find_original(client: "Client", artist: str, title: str, mix: str, max_fetch: int = 6) -> dict | None:
+    """Earliest release containing this exact track (title and mix), preferring originals.
+
+    Searches Discogs across all labels, then opens the candidates' tracklists to
+    confirm the mix. Compilations, DJ mixes and archive sets (memory sticks,
+    hard drives) are only used if no other release has the track, in which case
+    the earliest compilation is the track's first appearance.
+    """
+    from .inventory import norm
+    from .match import mix_key, split_title
+
+    lead = re.split(r"\s*(?:,|&| vs\.? | feat\.? | ft\.? )\s*", artist, flags=re.I)[0] or artist
+    results = client.get("database/search", type="release", artist=lead, track=title, per_page=50).get("results", [])
+    if not results:
+        return None
+
+    def rank(r: dict) -> tuple:
+        fm = set(r.get("format") or [])
+        secondary = bool(fm & {"Compilation", "Mixed"}) or bool(fm & ARCHIVE_FORMATS)
+        return (secondary, "Promo" in fm, str(r.get("year") or "9999"))
+
+    want_t, want_m = norm(title), mix_key(mix)
+    for r in sorted(results, key=rank)[:max_fetch]:
+        rel = client.release(r["id"])
+        for t in _tracks(rel):
+            t_title, t_mix = split_title(t.get("title", ""))
+            if norm(t_title) != want_t:
+                continue
+            have_m = mix_key(t_mix)
+            if have_m == want_m or (want_m == "original" and not t_mix) or \
+                    (want_m != "original" and want_m in mix_key(t.get("title", ""))):
+                fm = {f.get("name") for f in rel.get("formats", [])} | \
+                     {d for f in rel.get("formats", []) for d in f.get("descriptions", []) or []}
+                lab = (rel.get("labels") or [{}])[0]
+                return dict(
+                    release_id=rel["id"], release=rel.get("title", ""), label=re.sub(r"\s+\(\d+\)$", "", lab.get("name", "")),
+                    catno=lab.get("catno", ""), date=rel.get("released") or str(rel.get("year") or ""),
+                    compilation=bool(fm & {"Compilation", "Mixed"} or fm & ARCHIVE_FORMATS),
+                    url=rel.get("uri", ""),
+                    image=(rel.get("images") or [{}])[0].get("uri", ""))
+    return None

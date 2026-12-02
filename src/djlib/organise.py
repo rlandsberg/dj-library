@@ -98,39 +98,67 @@ class Plan:
         return f"{root}{folder}/{name}"
 
 
-def plan(filename_stem: str, existing: dict, match: dict | None) -> Plan:
-    """``existing`` keys: artist title album label cat date orig albumartist."""
+ARCHIVE_LABELS = {"hard drive"}
+
+
+def looks_compilation(c: dict) -> bool:
+    return bool(c.get("compilation")) or (c.get("label") or "").lower() in ARCHIVE_LABELS or bool(COMPILATION.search(c.get("release") or "")) \
+        or bool(ARCHIVE_CATNO.search(c.get("catno") or ""))
+
+
+def plan(filename_stem: str, existing: dict, candidates: list[dict]) -> Plan:
+    """Choose the release for a track from every piece of evidence available.
+
+    ``existing``: tags already in the file (artist title album label cat date orig albumartist).
+    ``candidates``: release candidates, each with label, catno, release, date, source and
+    optionally release_artist, ref and compilation. Sources include the label-catalogue
+    match, a Discogs search for the track's original, the Beatport page for a purchase,
+    and the file's own tags (added here).
+
+    The earliest-dated original release wins. If every candidate is a compilation, the
+    earliest compilation is the track's first appearance and is used. Gaps (catalogue
+    number, label) are filled from other candidates for the same release. Only a track
+    with no evidence at all is flagged for review.
+    """
     artist, title, mix, _ = split_name(clean_stem(filename_stem))
     mix = tidy_mix(mix) if mix else "Original Mix"
     ex_years = [y for y in (year(existing.get("date", "")), year(existing.get("orig", ""))) if y]
-    ex_year = min(ex_years) if ex_years else None
-    ex_comp = bool(COMPILATION.search(existing.get("album", ""))) or \
-        bool(ARCHIVE_CATNO.search(existing.get("cat", "")))
+    own = dict(label=existing.get("label", ""), catno=existing.get("cat", ""), release=existing.get("album", ""),
+               date=str(min(ex_years)) if ex_years else "", release_artist=existing.get("albumartist", ""),
+               source="existing tags")
+    pool = [c for c in candidates if c and (c.get("release") or c.get("catno"))]
+    if own["release"] or own["catno"]:
+        pool.append(own)
     flags: list[str] = []
+    if not pool:
+        flags.append("no release information from any source")
+        p = Plan(artist, title, mix, "", "", "", "", artist, "none", flags=flags)
+        return p
 
-    if match:
-        p = Plan(artist, title, mix, match["label"], choose_catno(existing.get("cat", ""), match["catno"]),
-                 match["release"], match["date"], match.get("release_artist") or artist,
-                 match["source"], match.get("release_ref", ""))
-        if COMPILATION.search(p.album):
-            flags.append("matched release looks like a compilation")
-        my = year(p.date)
-        if (ex_year and my and not ex_comp and ex_year < my
-                and cat_base(existing.get("cat", "")) != cat_base(p.catno)):
-            flags.append(f"file's own tags give an earlier release ({catfmt(existing.get('cat', ''))} {ex_year}); kept that")
-            p.catno, p.album, p.date = catfmt(existing.get("cat", "")), existing.get("album", ""), str(ex_year)
-            p.basis = f"existing tags (earlier than {p.basis} match)"
-            if existing.get("label") and existing["label"].lower() not in DISTRIBUTORS:
-                p.label = existing["label"]
-    else:
-        p = Plan(artist, title, mix, existing.get("label", ""), catfmt(existing.get("cat", "")),
-                 existing.get("album", ""), str(ex_year or ""), existing.get("albumartist", ""),
-                 "existing tags")
-        if ex_comp:
-            flags.append("file's tags point at a compilation; original release not found yet")
-        if not p.catno:
-            flags.append("no catalogue number")
-        if p.label.lower() in DISTRIBUTORS:
-            flags.append(f"label is the distributor ({p.label}), not the imprint")
+    def key(c: dict) -> tuple:
+        return (looks_compilation(c), year(c.get("date", "")) or 9999,
+                0 if c.get("source") != "existing tags" else 1)
+
+    best = min(pool, key=key)
+    same = [c for c in pool if c is not best and (
+        cat_base(c.get("catno", "")) == cat_base(best.get("catno", "")) and best.get("catno")
+        or (c.get("release", "").lower() == best.get("release", "").lower()
+            and year(c.get("date", "")) == year(best.get("date", ""))))]
+    catno = best.get("catno", "")
+    for c in same:
+        catno = choose_catno(c.get("catno", ""), catno) if catno else c.get("catno", "")
+    catno = choose_catno(existing.get("cat", ""), catno) if catno else catfmt(catno)
+    if catno.lower() == "none":
+        catno = ""
+    label = best.get("label", "")
+    if not label or label.lower() in DISTRIBUTORS:
+        label = next((c["label"] for c in same + pool if c.get("label") and c["label"].lower() not in DISTRIBUTORS), label)
+    date = best.get("date", "")
+    for c in same:
+        if len(c.get("date") or "") > len(date) and year(c.get("date", "")) == year(date):
+            date = c["date"]
+    p = Plan(artist, title, mix, label, catfmt(catno), best.get("release", ""), date,
+             best.get("release_artist") or artist, best.get("source", ""), best.get("ref", ""))
+    p.first_on_compilation = looks_compilation(best)  # type: ignore[attr-defined]
     p.flags = flags
     return p

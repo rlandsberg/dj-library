@@ -59,8 +59,13 @@ Status: early. `djlib.inventory` parses a file listing of the masters, `djlib.mu
   first came out on; one found only in an archive set goes to review.
 - Duplicates across different drives or releases are left alone. Only
   same-folder duplicates are flagged, and only for review.
-- Promos and unreleased tracks with no match get the best tags available from
-  their folder and file names and are queued for review.
+- Every track's release is decided from all the evidence together: the label
+  catalogues, a Discogs search for the track's original, the Beatport page for a
+  purchase (only when its title and mix match the file), and the file's own tags.
+  The earliest original release wins; if the track first appeared on a
+  compilation, that compilation is its release. Missing catalogue numbers and
+  distributor-only labels are filled from the other sources. Only a track with no
+  evidence at all goes to review.
 - Purchases are prepared as a single batch list and are always confirmed by a
   person before anything is bought.
 
