@@ -27,7 +27,7 @@ CAT_FOLDER = re.compile(
 SERIES_FILE = re.compile(r"^(?P<cat>[A-Z]{1,5}\d+[A-Z0-9]*)\s+-\s+(?P<rest>.+)$")
 YEAR = re.compile(r"\b(19[89]\d|20[0-4]\d)\b")
 TRAILING_PARENS = re.compile(r"^(?P<title>.*\S)\s*[\(\[](?P<mix>[^()\[\]]+)[\)\]]\s*$")
-TRACK_NO = re.compile(r"^\d{1,3}[\s._-]+(?=\S)")
+TRACK_NO = re.compile(r"^(?:\d{1,3}\s*[._]\s*|0\d\s+)(?=\S)")
 DUP_SUFFIX = re.compile(r"\s+\d$")
 SPLIT = re.compile(r"\s+[-–—]\s+")
 
@@ -53,7 +53,8 @@ def norm(text: str) -> str:
     """Normalise for comparison: fold case, accents, punctuation and spacing."""
     text = unicodedata.normalize("NFKD", text)
     text = "".join(c for c in text if not unicodedata.combining(c)).lower()
-    text = text.replace("&", " and ").replace("_", "'")
+    text = text.replace("&", " and ")
+    text = re.sub(r"['_\u2019\u2018`]", "", text)
     text = re.sub(r"\b(feat|ft|featuring)\b\.?", "feat", text)
     text = re.sub(r"\bvs\b\.?", "vs", text)
     text = re.sub(r"[^a-z0-9]+", " ", text)

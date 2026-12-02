@@ -30,3 +30,10 @@ def test_kinds():
 def test_keys_ignore_punctuation_and_original_mix_wording():
     assert norm("Don_t Cross  The Line") == norm("Don't Cross The Line")
     assert make_key("A & B", "Title", "Original Mix") == make_key("A and B", "Title", "")
+
+
+def test_leading_number_in_artist_name_is_kept():
+    e = parse("./Wavs/Cheeky/Releases 2017/2 Bald Men - Pushin Harder.wav", WAV)
+    assert e.artist == "2 Bald Men"
+    e = parse("./Wavs/Box/Release/01. Artist - Title (Original Mix).wav", WAV)
+    assert e.artist == "Artist"
