@@ -3,7 +3,7 @@
 Pipeline for rebuilding a DJ collection as tagged, normalised AIFFs, built from
 untouched masters, and for adding new tracks the same way.
 
-Status: planning. Nothing here is implemented yet; the commands are stubs.
+Status: early. `djlib.inventory` parses a file listing of the masters into a manifest; the CLI commands are still stubs.
 
 ## Goal
 
