@@ -3,7 +3,7 @@
 Pipeline for rebuilding a DJ collection as tagged, normalised AIFFs, built from
 untouched masters, and for adding new tracks the same way.
 
-Status: early. `djlib.inventory` parses a file listing of the masters, `djlib.musicbrainz` downloads label discographies and `djlib.match` picks the original release for each track. The CLI commands are still stubs.
+Status: early. `djlib.inventory` parses a file listing of the masters, `djlib.musicbrainz` and `djlib.discogs` download label discographies, and `djlib.match` picks the original release for each track. The CLI commands are still stubs.
 
 ## Goal
 
@@ -54,6 +54,9 @@ Status: early. `djlib.inventory` parses a file listing of the masters, `djlib.mu
 ## Rules
 
 - Never write to, move or delete a master.
+- A label archive set (a USB stick or hard drive holding a label's whole back
+  catalogue) is never a track's release. Tracks are tagged with the release they
+  first came out on; one found only in an archive set goes to review.
 - Duplicates across different drives or releases are left alone. Only
   same-folder duplicates are flagged, and only for review.
 - Promos and unreleased tracks with no match get the best tags available from

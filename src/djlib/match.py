@@ -16,6 +16,13 @@ from .inventory import TRAILING_PARENS, Entry, norm
 
 MIX_NOISE = {"mix", "remix", "rmx", "version", "edit", "the", "club"}
 NOT_ORIGINAL = {"compilation", "dj-mix", "mixtape/street", "live"}
+# A release this big, or on this kind of medium, is a label archive set (a USB
+# stick or hard drive holding a label's whole back catalogue), not the release
+# a track first came out on. It must never be chosen as a track's release.
+ARCHIVE_MIN_TRACKS = 60
+ARCHIVE_FORMAT = re.compile(r"\b(usb|hard ?drive|hdd|memory stick|flash drive|sd card)\b", re.I)
+ARCHIVE_TITLE = re.compile(
+    r"\b(hdd|usb|hard ?drive|complete .*collection|every .* single|the vicious circle collection)\b", re.I)
 SPLIT_ARTISTS = re.compile(r"\b(?:and|vs|feat|meets|presents|pres|with|x)\b|,")
 
 
@@ -62,11 +69,27 @@ class Match:
     alternatives: int = 0
 
 
+def is_archive(row: dict, release_tracks: int) -> bool:
+    return bool(
+        release_tracks >= ARCHIVE_MIN_TRACKS
+        or ARCHIVE_FORMAT.search(row.get("format") or "")
+        or ARCHIVE_TITLE.search(row.get("release") or "")
+    )
+
+
 class Catalogue:
     def __init__(self, rows: list[dict]) -> None:
         self.by_title: dict[str, list[Candidate]] = defaultdict(list)
         self.by_catno: dict[str, list[Candidate]] = defaultdict(list)
+        self.archive_titles: set[str] = set()
+        sizes: dict[str, int] = defaultdict(int)
         for row in rows:
+            sizes[str(row.get("release_id", id(row)))] += 1
+        for row in rows:
+            if is_archive(row, sizes[str(row.get("release_id", id(row)))]):
+                title, _ = split_title(row.get("title", ""))
+                self.archive_titles.add(norm(title))
+                continue
             title, mix = split_title(row.get("title", ""))
             cand = Candidate(row, norm(title), mix_key(mix),
                              artist_tokens(row.get("artist", "")), "")
@@ -104,6 +127,9 @@ class Catalogue:
         for cand in self.by_catno.get(cat, []) if cat else []:
             pool[id(cand)] = (cand, True)
         if not pool:
+            if norm(entry.title) in self.archive_titles:
+                return Match(0.0, "review", None,
+                             "only listed in a label archive set, which is never used as the release")
             return Match(0.0, "unmatched", None, "no candidate with this title or catalogue number")
         scored = sorted(((self.score(entry, c, same), same, c) for c, same in pool.values()),
                         key=lambda x: -x[0])
