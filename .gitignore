@@ -1,0 +1,40 @@
+# Audio and images never go in the repo
+*.wav
+*.aif
+*.aiff
+*.mp3
+*.flac
+*.m4a
+*.dd
+*.dmg
+*.jpg
+*.jpeg
+*.png
+
+# Credentials and local config
+config.toml
+.env
+.env.*
+*.token
+secrets/
+
+# Working state
+state/
+cache/
+reports/
+*.sqlite
+*.sqlite-journal
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.ruff_cache/
+
+# macOS
+.DS_Store
+._*

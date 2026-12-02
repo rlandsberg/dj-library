@@ -1,0 +1,36 @@
+# Copy to config.toml (git-ignored) and fill in. Never commit real paths or keys.
+
+[paths]
+# Untouched masters. Read-only: nothing in this project writes here.
+label_masters   = "/path/to/label/wavs"
+beatport_masters = "/path/to/beatport/aiff-masters"
+# The library you mix from (synced to iCloud Drive).
+library         = "/path/to/library"
+# Scratch space on the external drive.
+work            = "/path/to/work"
+# Things a human needs to look at.
+review          = "/path/to/review"
+
+[convert]
+sample_format = "keep"        # keep source bit depth and sample rate
+verify_pcm    = true          # compare decoded PCM hash of source and output
+
+[metadata]
+# Tried in order; best-scoring match wins, low scores go to review.
+sources = ["beatport", "discogs", "musicbrainz", "label_site", "folder_names"]
+auto_accept_score = 0.90
+review_below      = 0.90
+prefer = "original_release"   # never compilations or best-ofs when an original exists
+
+[artwork]
+min_px = 1000
+prefer = "original_sleeve"
+
+[normalise]
+tool = "platinum_notes"       # applied to the library copy only, never to masters
+skip_longer_than_minutes = 20 # continuous mixes and live sets are left as mastered
+
+[credentials]
+# Read from environment variables, not from this file.
+beatport_env = "BEATPORT_TOKEN"
+discogs_env  = "DISCOGS_TOKEN"
