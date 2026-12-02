@@ -18,7 +18,7 @@ COMPILATION = re.compile(
     r"global hard dance|platinum|keep it tidy|stream)\b", re.I)
 ARCHIVE_CATNO = re.compile(r"TIDYBOYSHD|HDD|USB", re.I)
 # Catalogue-number suffixes for promos and CD issues of a vinyl release.
-SECONDARY_SUFFIX = re.compile(r"(PR|PROMO|CD|CDS|DJ)$")
+SECONDARY_SUFFIX = re.compile(r"(PR|PROMO|CD|CDS|DJ|PD)$")
 DISTRIBUTORS = {"glamzoo"}
 
 
@@ -60,10 +60,16 @@ def clean_stem(stem: str) -> str:
     stem = re.sub(r"^[A-Z]{1,5}\d+[A-Z0-9]*\s+-\s+(?=.+\s-\s)", "", stem)
     stem = re.sub(r"(?<=\w)_(?=[st]\b)", "'", stem)
     stem = re.sub(r"_(?=\s|$|\()", "?", stem)
-    return re.sub(r"\s{2,}", " ", stem).strip()
+    stem = re.sub(r"\s{2,}", " ", stem).strip()
+    if stem.count("(") > stem.count(")"):  # name cut off inside the mix: "Samba (tenpm R"
+        stem = stem.rstrip(" .-") + ")"
+    return stem
 
 
 def tidy_mix(mix: str) -> str:
+    low = mix.strip().lower()
+    if len(low) >= 2 and "original mix".startswith(low):  # cut-off "Or", "Origina", "Original"
+        return "Original Mix"
     return re.sub(r"\b(original mix|remix|mix|dub|edit|extended)\b",
                   lambda m: m.group(0).title(), mix, flags=re.I)
 
@@ -141,6 +147,17 @@ def plan(filename_stem: str, existing: dict, candidates: list[dict]) -> Plan:
     artist, title, mix, _ = split_name(clean_stem(filename_stem))
     artist, title = move_feat(artist, title)
     mix = tidy_mix(mix) if mix else "Original Mix"
+    # A source whose running time matched the file names the recording properly:
+    # use its title and mix (file names are often cut short or misspelled).
+    named = next((c for c in candidates if c and c.get("duration_confirmed") and c.get("title")), None)
+    if named:
+        n_artist, n_title = move_feat(named.get("artists") or artist, named["title"].strip())
+        if " feat. " in n_artist and " feat. " not in artist:
+            artist = n_artist
+        if not artist:
+            artist = named.get("artists") or artist
+        title = n_title
+        mix = tidy_mix(named.get("mix") or mix)
     ex_years = [y for y in (year(existing.get("date", "")), year(existing.get("orig", ""))) if y]
     own = dict(label=existing.get("label", ""), catno=existing.get("cat", ""), release=existing.get("album", ""),
                date=str(min(ex_years)) if ex_years else "", release_artist=existing.get("albumartist", ""),
@@ -176,10 +193,45 @@ def plan(filename_stem: str, existing: dict, candidates: list[dict]) -> Plan:
     for c in same:
         if len(c.get("date") or "") > len(date) and year(c.get("date", "")) == year(date):
             date = c["date"]
-    if best.get("mix") and best.get("duration_confirmed"):
+    if not named and best.get("mix") and best.get("duration_confirmed"):
         mix = tidy_mix(best["mix"])  # name the version the way the original release does
     p = Plan(artist, title, mix, label, catfmt(catno), best.get("release", ""), date,
              best.get("release_artist") or artist, best.get("source", ""), best.get("ref", ""))
     p.first_on_compilation = looks_compilation(best)  # type: ignore[attr-defined]
     p.flags = flags
     return p
+
+
+def _sim(a: str, b: str) -> float:
+    from difflib import SequenceMatcher
+    return SequenceMatcher(None, a, b).ratio()
+
+
+def same_recording(file_title: str, file_mix: str, file_len: float,
+                   other_title: str, other_mix: str, other_len: float | None) -> bool:
+    """Does another source's track describe the same recording as this file?
+
+    Running time is the strongest evidence: two different mixes are rarely the
+    same length to the second. With lengths within 2 s, the titles only need to
+    be close (file names are often cut short or spelled differently) and the mix
+    names only loosely alike. Without a length to compare, titles and mixes must
+    agree closely. A length more than 5 s apart is always a different version.
+    """
+    from .discogs import strip_feat
+    from .inventory import norm
+    from .match import mix_key
+
+    ft, ot = norm(strip_feat(file_title)), norm(strip_feat(other_title))
+    fm, om = mix_key(file_mix or "Original Mix"), mix_key(other_mix or "Original Mix")
+    full = {"original", "extended", "extended version", "original extended"}
+    title_close = ft == ot or _sim(ft, ot) >= 0.75 or (len(ft) >= 6 and ot.startswith(ft)) or \
+        (len(ot) >= 4 and ft.endswith(" " + ot))
+    mix_close = fm == om or (fm in full and om in full) or _sim(fm, om) >= 0.6 or \
+        (len(fm) >= 4 and om.startswith(fm)) or (len(om) >= 4 and fm.startswith(om))
+    if other_len:
+        gap = abs(other_len - file_len)
+        if gap > 5:
+            return False
+        if gap <= 2:
+            return title_close
+    return title_close and mix_close and (ft == ot or _sim(ft, ot) >= 0.9)

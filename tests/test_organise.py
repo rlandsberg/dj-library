@@ -69,3 +69,39 @@ def test_extended_mix_kept_when_that_is_the_release_name():
               date="2025-03-14", source="beatport")
     p = plan("Alex Calver, G.W.R. - Room Service (Extended Mix)", {}, [bp])
     assert p.mix == "Extended Mix"
+
+
+def test_same_recording():
+    from djlib.organise import same_recording
+    # cut-off file name, identical length
+    assert same_recording("Fantastic", "Paul King's Twisted T", 547, "Fantastic", "Paul King's Twisted T Remix", 547)
+    # spelling differences, identical length
+    assert same_recording("Fu'k Da Beatz", "Lee Haslam Remix", 552, "Fu*k Da Beatz", "Lee Haslam Remix", 552)
+    assert same_recording("Nuclear Shower", "Benedict Bros Remix", 406, "Nuclear Shower", "Benedict Brothers Remix", 406)
+    # a radio edit carrying the original's ID
+    assert not same_recording("Black Is Black", "Radio Edit", 218, "Black Is Black", "Original Mix", 430)
+    # an unrelated track at a similar length
+    assert not same_recording("Into You", "Original Edit", 245, "Eins Zwei Polizei", "Remix", 246)
+
+
+def test_truncated_file_name_takes_the_confirmed_title_and_mix():
+    bp = dict(label="Vicious Circle Recordings", catno="VCRUSB001", release="Odyssey", date="2016",
+              source="beatport", title="Fantastic", mix="Paul King's Twisted Tekk Remix",
+              artists="Paul King", duration_confirmed=True)
+    p = plan("Paul King - Fantastic (Paul King's Twisted T", {}, [bp])
+    assert p.title == "Fantastic" and p.mix == "Paul King's Twisted Tekk Remix"
+
+
+def test_cut_off_mix_name_still_matches():
+    from djlib.organise import same_recording
+    from djlib.inventory import split_name
+    a, t, m, _ = split_name(clean_stem("Ali Wilson & Matt Smallwood - Samba (tenpm R"))
+    assert (t, m) == ("Samba", "tenpm R")
+    assert same_recording(t, m, 480, "Samba", "Tenpm Remix", 480.4)
+    assert same_recording("Base Graffiti Tetra", "Original Mix", 400, "Tetra", "Original Mix", 400)
+
+
+def test_cut_off_original_mix():
+    from djlib.organise import tidy_mix
+    assert tidy_mix("Or") == tidy_mix("Origina") == "Original Mix"
+    assert tidy_mix("Orbital Remix") == "Orbital Remix"
