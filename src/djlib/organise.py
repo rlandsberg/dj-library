@@ -101,6 +101,24 @@ class Plan:
 ARCHIVE_LABELS = {"hard drive"}
 
 
+def move_feat(artist: str, title: str) -> tuple[str, str]:
+    """Move "feat. X" out of a title and into the artist credit.
+
+    "Gareth Emery, Christina Novelli" + "Concrete Angel feat. Christina Novelli"
+    becomes "Gareth Emery feat. Christina Novelli" + "Concrete Angel".
+    """
+    m = re.search(r"\s+(?:feat\.?|ft\.?|featuring)\s+(.+?)$", title, re.I)
+    if not m:
+        return artist, title
+    guest = m.group(1).strip()
+    title = title[:m.start()].strip()
+    names = [a.strip() for a in artist.split(",")]
+    main = [a for a in names if a.lower() != guest.lower()] or names
+    if re.search(r"\b(feat|ft|featuring)\b", artist, re.I):
+        return artist, title
+    return f"{', '.join(main)} feat. {guest}", title
+
+
 def looks_compilation(c: dict) -> bool:
     return bool(c.get("compilation")) or (c.get("label") or "").lower() in ARCHIVE_LABELS or bool(COMPILATION.search(c.get("release") or "")) \
         or bool(ARCHIVE_CATNO.search(c.get("catno") or ""))
@@ -121,6 +139,7 @@ def plan(filename_stem: str, existing: dict, candidates: list[dict]) -> Plan:
     with no evidence at all is flagged for review.
     """
     artist, title, mix, _ = split_name(clean_stem(filename_stem))
+    artist, title = move_feat(artist, title)
     mix = tidy_mix(mix) if mix else "Original Mix"
     ex_years = [y for y in (year(existing.get("date", "")), year(existing.get("orig", ""))) if y]
     own = dict(label=existing.get("label", ""), catno=existing.get("cat", ""), release=existing.get("album", ""),
@@ -157,6 +176,8 @@ def plan(filename_stem: str, existing: dict, candidates: list[dict]) -> Plan:
     for c in same:
         if len(c.get("date") or "") > len(date) and year(c.get("date", "")) == year(date):
             date = c["date"]
+    if best.get("mix") and best.get("duration_confirmed"):
+        mix = tidy_mix(best["mix"])  # name the version the way the original release does
     p = Plan(artist, title, mix, label, catfmt(catno), best.get("release", ""), date,
              best.get("release_artist") or artist, best.get("source", ""), best.get("ref", ""))
     p.first_on_compilation = looks_compilation(best)  # type: ignore[attr-defined]

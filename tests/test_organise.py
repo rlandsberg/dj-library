@@ -52,3 +52,20 @@ def test_distributor_label_and_missing_catno_filled_from_other_sources():
 def test_only_no_evidence_goes_to_review():
     p = plan("Somebody - Something", {}, [])
     assert p.flags and p.path.startswith("_Needs review/")
+
+
+def test_feat_moves_from_title_to_artist_and_extended_is_the_original():
+    found = dict(label="Garuda", catno="GARUDA035D", release="Concrete Angel", date="2012-02-13",
+                 source="discogs", duration_confirmed=True, mix="Original Mix")
+    tags = {"label": "Gareth Emery", "cat": "ARDI 3627", "album": "Concrete Angel", "date": "2012"}
+    p = plan("Gareth Emery, Christina Novelli - Concrete Angel feat. Christina Novelli (Extended Mix)",
+             tags, [found])
+    assert p.path == ("Garuda/[GARUDA035D] Concrete Angel (2012)/"
+                      "Gareth Emery feat. Christina Novelli - Concrete Angel (Original Mix)")
+
+
+def test_extended_mix_kept_when_that_is_the_release_name():
+    bp = dict(label="Vicious Circle Recordings", catno="VCR391", release="Room Service",
+              date="2025-03-14", source="beatport")
+    p = plan("Alex Calver, G.W.R. - Room Service (Extended Mix)", {}, [bp])
+    assert p.mix == "Extended Mix"
