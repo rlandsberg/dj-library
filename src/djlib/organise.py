@@ -55,6 +55,7 @@ def year(date: str) -> int | None:
 
 
 def clean_stem(stem: str) -> str:
+    stem = re.sub(r"[\u200b-\u200f\u2060\ufeff]", "", stem)
     stem = re.sub(r"\s+\(\d\)$", "", stem)
     stem = re.sub(r"(?<=\))\s+\d$", "", stem)
     stem = re.sub(r"^[A-Z]{1,5}\d+[A-Z0-9]*\s+-\s+(?=.+\s-\s)", "", stem)
@@ -104,7 +105,7 @@ class Plan:
         return f"{root}{folder}/{name}"
 
 
-ARCHIVE_LABELS = {"hard drive"}
+ARCHIVE_LABELS = {"hard drive", "hard drive (3)"}
 
 
 def move_feat(artist: str, title: str) -> tuple[str, str]:
@@ -123,6 +124,28 @@ def move_feat(artist: str, title: str) -> tuple[str, str]:
     if re.search(r"\b(feat|ft|featuring)\b", artist, re.I):
         return artist, title
     return f"{', '.join(main)} feat. {guest}", title
+
+
+ARCHIVE_RELEASE = re.compile(r"\b(usb|hdd|hard ?drive|complete .*collection|vicious circle collection)\b", re.I)
+
+
+def is_archive_release(c: dict) -> bool:
+    return bool(ARCHIVE_RELEASE.search(c.get("release") or "")) or \
+        bool(re.search(r"USB|HDD|TIDYBOYSHD", c.get("catno") or "", re.I)) or \
+        (c.get("label") or "").lower() in ARCHIVE_LABELS
+
+
+def clean_release(release: str, artist: str) -> str:
+    """Tidy a release name taken from a folder: underscores for apostrophes, a
+    leading "Artist - " and ':' separators."""
+    from .inventory import norm
+    r = re.sub(r"[\u200b-\u200f\u2060\ufeff]", "", release or "")
+    r = re.sub(r"(?<=\w)_(?=[st]\b)", "'", r)
+    parts = re.split(r"\s+[-\u2013\u2014]\s+", r, maxsplit=1)
+    if len(parts) == 2 and artist and norm(parts[0]) == norm(artist):
+        r = parts[1]
+    r = re.sub(r"\s*:\s*", " / ", r)
+    return re.sub(r"\s{2,}", " ", r).strip(" -")
 
 
 def looks_compilation(c: dict) -> bool:
@@ -172,10 +195,16 @@ def plan(filename_stem: str, existing: dict, candidates: list[dict]) -> Plan:
         return p
 
     def key(c: dict) -> tuple:
-        return (looks_compilation(c), year(c.get("date", "")) or 9999,
+        return (is_archive_release(c), looks_compilation(c), year(c.get("date", "")) or 9999,
                 0 if c.get("source") != "existing tags" else 1)
 
-    best = min(pool, key=key)
+    # A release from any outside source (label catalogue, Beatport, Discogs,
+    # MusicBrainz, the label's own archive) always beats the file's own tags,
+    # which earlier taggers wrote and often got wrong. The file's tags only fill
+    # gaps (a date or catalogue number) for the same release.
+    outside = [c for c in pool if c.get("source") != "existing tags"]
+    released = [c for c in outside if not is_archive_release(c)]
+    best = min(released or outside or pool, key=key)
     same = [c for c in pool if c is not best and (
         cat_base(c.get("catno", "")) == cat_base(best.get("catno", "")) and best.get("catno")
         or (c.get("release", "").lower() == best.get("release", "").lower()
@@ -195,7 +224,13 @@ def plan(filename_stem: str, existing: dict, candidates: list[dict]) -> Plan:
             date = c["date"]
     if not named and best.get("mix") and best.get("duration_confirmed"):
         mix = tidy_mix(best["mix"])  # name the version the way the original release does
-    p = Plan(artist, title, mix, label, catfmt(catno), best.get("release", ""), date,
+    release = clean_release(best.get("release", ""), artist)
+    if is_archive_release(best):
+        # Only the label's own archive has this track (unreleased, or never sold on
+        # its own): file it under the label as a release of its own, never under
+        # the archive set's name.
+        release, catno = title, ""
+    p = Plan(artist, title, mix, label, catfmt(catno), release, date,
              best.get("release_artist") or artist, best.get("source", ""), best.get("ref", ""))
     p.first_on_compilation = looks_compilation(best)  # type: ignore[attr-defined]
     p.flags = flags
@@ -235,3 +270,61 @@ def same_recording(file_title: str, file_mix: str, file_len: float,
         if gap <= 2:
             return title_close
     return title_close and mix_close and (ft == ot or _sim(ft, ot) >= 0.9)
+
+
+# Names that are the same label. Keys are compared case-insensitively.
+LABEL_ALIASES = {
+    "12 inch thumpers records": "12 Inch Thumpers",
+    "armada music albums": "Armada Music", "armada music bundles": "Armada Music",
+    "armada digital": "Armada Music",
+    "tidy": "Tidy Trax", "tidy trax (imprint)": "Tidy Trax",
+    "untidy": "Untidy Trax",
+    "tidy two (imprint)": "Tidy Two",
+    "synapse (tidy trax)": "Synapse",
+    "vicious circle": "Vicious Circle Recordings",
+    "vicious circle: hard house radio": "Vicious Circle Recordings",
+    "tdv": "TdV Records", "tdv records": "TdV Records",
+    "riot! digital": "Riot! Recordings",
+    "flashpoint digital": "Flashpoint Records",
+    "ultra records, llc": "Ultra",
+    "north sea records, a devision of north-sea-music.com": "North Sea Music",
+    "slam!": "SLAM!",
+    "glamzoo ltd": "Glamzoo",
+}
+# Never a release's label: distributors, and the label Beatport gives the Tidy Boys HDD archive.
+NOT_A_LABEL = {"glamzoo", "hard drive", "distrokid"}
+
+
+def normalize_label(name: str, known: dict[str, int] | None = None) -> str:
+    """One name per label.
+
+    Applies the alias table, drops Discogs/Beatport qualifiers such as
+    "(Armada)", "(imprint)" or "(3)", folds "Not On Label (...)" together, and,
+    given ``known`` (label -> track count across the library), merges a name with
+    a variant that differs only by a trailing Records / Recordings / Ltd,
+    keeping whichever variant is used more.
+    """
+    n = re.sub(r"\s+", " ", (name or "").strip())
+    if n.lower().startswith("not on label"):
+        return "Not On Label"
+    n = re.sub(r"\s*\((?:\d+|armada|imprint)\)$", "", n, flags=re.I)
+    n = LABEL_ALIASES.get(n.lower(), n)
+    if known:
+        base = re.sub(r"\s+(records|recordings|ltd\.?|limited)$", "", n, flags=re.I).lower()
+        variants = [k for k in known
+                    if re.sub(r"\s+(records|recordings|ltd\.?|limited)$", "", k, flags=re.I).lower() == base]
+        if variants:
+            n = max(variants, key=lambda k: (known[k], k == n))
+            n = LABEL_ALIASES.get(n.lower(), n)
+    return n
+
+
+def same_artist(file_artist: str, other_artists: str) -> bool:
+    """At least one credited artist in common (spelling differences allowed)."""
+    from .inventory import norm
+    split = re.compile(r"\s*(?:,|&|\band\b|\bvs\.?|\bfeat\.?|\bft\.?|\bmeets\b|\bpres\.?|\bpresents\b|\bwith\b)\s*", re.I)
+    a = [norm(x) for x in split.split(file_artist or "") if norm(x)]
+    b = [norm(x) for x in split.split(other_artists or "") if norm(x)]
+    if not a or not b:
+        return True
+    return any(x == y or _sim(x, y) >= 0.8 or (len(x) >= 4 and (x in y or y in x)) for x in a for y in b)

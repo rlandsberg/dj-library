@@ -1,4 +1,5 @@
 from djlib.organise import choose_catno, clean_stem, plan
+from djlib.inventory import split_name
 
 M = dict(label="Tidy Trax", release="U Got the Love", date="1996", release_artist="Hyperlogic",
          source="musicbrainz")
@@ -105,3 +106,54 @@ def test_cut_off_original_mix():
     from djlib.organise import tidy_mix
     assert tidy_mix("Or") == tidy_mix("Origina") == "Original Mix"
     assert tidy_mix("Orbital Remix") == "Orbital Remix"
+
+
+def test_normalize_label():
+    from djlib.organise import normalize_label
+    known = {"NineNineNine": 7, "NineNineNine Recordings": 7, "Neonate": 7, "Neonate Recordings": 4,
+             "Vicious Circle Recordings": 459}
+    assert normalize_label("Armind (Armada)") == "Armind"
+    assert normalize_label("Tidy") == normalize_label("Tidy Trax (imprint)") == "Tidy Trax"
+    assert normalize_label("TDV") == normalize_label("TdV Records") == "TdV Records"
+    assert normalize_label("Neonate Recordings", known) == "Neonate"
+    assert normalize_label("Vicious Circle", known) == "Vicious Circle Recordings"
+    assert normalize_label("Not On Label (Pants & Corset)") == "Not On Label"
+
+
+def test_outside_source_beats_old_tags_even_if_later():
+    tags = {"album": "Something", "label": "Glamzoo", "cat": "GZ001", "date": "1999"}
+    arch = dict(label="Tidy Trax", catno="TIDY141T2", release="Bits and Pieces", date="", source="label archive")
+    p = plan("Artemesia - Bits and Pieces (UK Gold Remix)", tags, [arch])
+    assert p.label == "Tidy Trax" and p.catno == "TIDY141T2" and p.basis == "label archive"
+
+
+def test_same_artist_and_invisible_marks():
+    from djlib.organise import same_artist
+    assert same_artist("Coley & Cobi", "Coley, Cobi")
+    assert not same_artist("Coley & Cobi", "Sundance, Moonman")
+    assert same_artist("Brainbashers", "Brain Bashers")
+    a, t, m, _ = split_name(clean_stem("Coley & Cobi ‎– Sundance"))
+    assert (a, t) == ("Coley & Cobi", "Sundance")
+
+
+def test_archive_only_track_is_its_own_release():
+    arch = dict(label="Vicious Circle Recordings", catno="VCRUSB001",
+                release="Odyssey - The Complete Paul King Collection (USB)", date="2016", source="musicbrainz")
+    p = plan("Overload - Bass Please (Original Mix)", {}, [arch])
+    assert p.path == "Vicious Circle Recordings/Bass Please (2016)/Overload - Bass Please (Original Mix)"
+
+
+def test_label_suffix_in_file_name():
+    a, t, m, _ = split_name(clean_stem("THM012 - 12 Inch Thumpers - Don_t Cross The Line (Paul Glazby Remix) - 12 Inch Thumpers"))
+    assert (a, t, m) == ("12 Inch Thumpers", "Don't Cross The Line", "Paul Glazby Remix")
+
+
+def test_archive_beats_old_tags_and_release_names_are_tidied():
+    tags = {"album": "Perfect Stranger", "label": "Columbia", "date": "2008"}
+    arch = dict(label="Vicious Circle Recordings", catno="", release="Odyssey - The Complete Paul King Collection",
+                date="", source="label archive", compilation=True)
+    p = plan("Paul King vs Valex - Music Is My Life (Original Mix)", tags, [arch])
+    assert p.label == "Vicious Circle Recordings" and p.album == "Music Is My Life"
+    from djlib.organise import clean_release
+    assert clean_release("Coley & Cobi – Sundance : Kickin' Hard", "Coley & Cobi") == "Sundance / Kickin' Hard"
+    assert clean_release("Don_t Cross The Line", "x") == "Don't Cross The Line"

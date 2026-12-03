@@ -71,7 +71,10 @@ def make_key(artist: str, title: str, mix: str) -> str:
 def split_name(stem: str) -> tuple[str, str, str, str]:
     """Split a file stem into (artist, title, mix, notes)."""
     notes = []
-    stem = stem.strip()
+    stem = re.sub(r"[\u200b-\u200f\u2060\ufeff]", "", stem).strip()
+    # "... - 12 Inch Thumpers" / "... - Tidy Two": a label name tacked on the end
+    stem = re.sub(r"\s+-\s+(12 Inch Thumpers|Digital Thumpers|Tidy Two|Tidy Trax|Tidy)$", "", stem)
+    stem = re.sub(r"\s+(WARPED\s*X?NOISE|WARPEX|WARPE|WARP)\b.*$", "", stem)
     if DUP_SUFFIX.search(stem) and not YEAR.search(stem[-5:]):
         base = DUP_SUFFIX.sub("", stem)
         if base.endswith(")") or base.endswith("]"):
