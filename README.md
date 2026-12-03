@@ -84,3 +84,12 @@ djlib --help
 
 API tokens are read from environment variables named in `config.toml`. They
 are never stored in the repo.
+
+## Tag normalisation (scripts/meta)
+
+Run in order beside the library: `audit.py` (dump every tag), `analyze.py` (BPM from the audio, two
+segments), `normalise.py` (plan: one genre from a fixed list, BPM, Camelot key, comment
+`key - Energy n | label | catno`, artist spellings and separators, junk frames removed), `write.py`
+(apply; cue-point and beat-grid frames are checked untouched), `art.py` (fill missing cover art).
+Keys are only ever taken from Mixed In Key tags: Beatport keys and the built-in key estimate each
+agreed with Mixed In Key on about 40% of tracks, so neither is written.
