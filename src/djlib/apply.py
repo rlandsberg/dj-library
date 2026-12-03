@@ -108,13 +108,23 @@ def main() -> None:
                 log[name] = {"ok": True, "skipped": "duplicate of " + p.get("duplicate_of", "")}
                 continue
             if os.path.exists(dst):
+                existing = ID3(dst)
+                if "TXXX:DJLIB_SOURCE" in existing:  # finished by an earlier, interrupted run
+                    log[name] = {"ok": True, "art": "earlier run"}
+                    continue
                 raise RuntimeError("destination already exists")
+            if os.path.exists(dst + ".part"):
+                trash = os.path.join(os.path.dirname(os.path.abspath(plan_path)), "abandoned")
+                os.makedirs(trash, exist_ok=True)
+                os.replace(dst + ".part", os.path.join(trash, os.path.basename(dst)))
             note = write_one(os.path.join(src_root, name), dst, p)
             log[name] = {"ok": True, "art": note}
             counts[note] = counts.get(note, 0) + 1
         except Exception as e:  # keep going; failures are listed in the log
             log[name] = {"ok": False, "error": str(e)[:200]}
             counts["failed"] = counts.get("failed", 0) + 1
+        if sum(counts.values()) % 25 == 0:
+            json.dump(log, open(log_path, "w"))
     json.dump(log, open(log_path, "w"))
     done = sum(1 for v in log.values() if v.get("ok"))
     print(f"this run {counts}; done {done} of {len(plans)}; failed {sum(1 for v in log.values() if not v.get('ok'))}; {time.time() - t0:.0f}s")
