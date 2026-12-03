@@ -15,7 +15,8 @@ from .inventory import split_name
 
 COMPILATION = re.compile(
     r"\b(vol(ume)?\.? ?\d+|collection|anthems|bible|mixed by|showcase|best of|tunes|"
-    r"global hard dance|platinum|keep it tidy|stream)\b", re.I)
+    r"global hard dance|platinum|keep it tidy|stream|sets & reps|gym jams|sampler|annual|yearbook|in the mix)\b"
+    r"|\b\d{3}$", re.I)
 ARCHIVE_CATNO = re.compile(r"TIDYBOYSHD|HDD|USB", re.I)
 # Catalogue-number suffixes for promos and CD issues of a vinyl release.
 SECONDARY_SUFFIX = re.compile(r"(PR|PROMO|CD|CDS|DJ|PD)$")
